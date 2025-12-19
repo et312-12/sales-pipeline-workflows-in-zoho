@@ -1,0 +1,120 @@
+string button.Create_SSA_Quote(String Deal_ID)
+{
+// INITIALIZE VARIABLES
+Quote_Products_List = list();
+Create_Quote_Map = Map();
+Success_Message = "";
+
+// 1. GET THE DEAL RECORD
+Deal_Record = zoho.crm.getRecordById("Deals",Deal_ID);
+
+// 2. GET SUBFORM (Standard Products)
+Products_and_Services = Deal_Record.getJSON("Products_and_Services");
+if(Products_and_Services != null)
+{
+	for each  Item_Row in Products_and_Services
+	{
+		Product_Lookup = Item_Row.getJSON("Products");
+		if(Product_Lookup != null)
+		{
+			Product_ID = Product_Lookup.getJSON("id");
+			// MAP LINE ITEM
+			Product_Map = Map();
+			Product_Map.put("product",Product_ID);
+			// QUANTITY (Sessions)
+			Quantity_Value = Item_Row.getJSON("Number_of_Sessions");
+			if(Quantity_Value == null || Quantity_Value == 0)
+			{
+				Product_Quantity = 1;
+			}
+			else
+			{
+				Product_Quantity = Quantity_Value;
+			}
+			Product_Map.put("quantity",Product_Quantity);
+			// PRICE (Cost)
+			Deal_Cost = Item_Row.getJSON("Cost");
+			if(Deal_Cost != null)
+			{
+				Product_Map.put("list_price",Deal_Cost);
+			}
+			else
+			{
+				Product_Master = zoho.crm.getRecordById("Products",Product_ID);
+				Product_Map.put("list_price",ifnull(Product_Master.get("Unit_Price"),0.00));
+			}
+			Product_Map.put("product_description",ifnull(Item_Row.getJSON("Description"),""));
+			// ADD TO LIST
+			Quote_Products_List.add(Product_Map);
+		}
+	}
+}
+
+// 3. GET CLIENT & SCHOOL INFO
+Deal_Name = Deal_Record.getJSON("Deal_Name");
+Contact_Mini_Record = Deal_Record.getJSON("Contact_Name");
+School_Mini_Record = Deal_Record.getJSON("School_Name");
+School_ID = null;
+Contact_ID = null;
+if(Contact_Mini_Record != null)
+{
+	Contact_ID = Contact_Mini_Record.getJSON("id");
+}
+if(School_Mini_Record != null)
+{
+	School_ID = School_Mini_Record.getJSON("id");
+	// --- FETCH ADDRESS FROM SCHOOL RECORD ---
+	School_Full = zoho.crm.getRecordById("Schools",School_ID);
+	if(School_Full != null)
+	{
+		Create_Quote_Map.put("Billing_Street",ifnull(School_Full.getJSON("Mailing_Address_Line_1"),""));
+		Create_Quote_Map.put("Billing_Address_Line_2",ifnull(School_Full.getJSON("Mailing_Address_Line_2"),""));
+		Create_Quote_Map.put("Billing_City",ifnull(School_Full.getJSON("Mailing_City"),""));
+		Create_Quote_Map.put("Billing_State",ifnull(School_Full.getJSON("Mailing_State"),""));
+		Create_Quote_Map.put("Billing_Code",ifnull(School_Full.getJSON("Mailing_Zip_Code"),""));
+	}
+}
+
+// 4. CREATE THE QUOTE
+if(Quote_Products_List.isEmpty())
+{
+	Success_Message = "Error: No products found in subform.";
+}
+else
+{
+	Create_Quote_Map.put("Product_Details",Quote_Products_List);
+	Create_Quote_Map.put("Subject",Deal_Name + " - Agreement");
+	Create_Quote_Map.put("Deal_Name",Deal_ID);
+	if(School_ID != null)
+	{
+		Create_Quote_Map.put("School_Name",School_ID);
+	}
+	if(Contact_ID != null)
+	{
+		Create_Quote_Map.put("Contact_Name",Contact_ID);
+	}
+	// --- MAP PROGRAM DETAILS ---
+	Create_Quote_Map.put("Program_Delivery_Type",ifnull(Deal_Record.get("Program_Delivery_Type"),""));
+	Create_Quote_Map.put("Service_Category",ifnull(Deal_Record.get("Service_Category"),""));
+	Create_Quote_Map.put("Targeted_Grade_Levels",ifnull(Deal_Record.get("Targeted_Grade_Levels"),""));
+	Create_Quote_Map.put("Material_Required",ifnull(Deal_Record.get("Materials_Required"),false));
+	// NARRATIVE FIELDS
+	Create_Quote_Map.put("Project_Summary",ifnull(Deal_Record.getJSON("Project_Summary"),""));
+	Create_Quote_Map.put("Goals",ifnull(Deal_Record.getJSON("Goals"),""));
+	Create_Quote_Map.put("Objectives",ifnull(Deal_Record.getJSON("Objectives"),""));
+	Create_Quote_Map.put("Scope_of_Work",ifnull(Deal_Record.getJSON("Scope_of_Work"),""));
+	Create_Quote_Map.put("Quote_Stage","Draft");
+	
+	// EXECUTE CREATE
+	Create_Quote_Response = zoho.crm.createRecord("Quotes",Create_Quote_Map);
+	if(Create_Quote_Response.get("id") != null)
+	{
+		Success_Message = "Quote Created Successfully!";
+	}
+	else
+	{
+		Success_Message = "Error: " + Create_Quote_Response;
+	}
+}
+return Success_Message;
+}
